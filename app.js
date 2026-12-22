@@ -4,7 +4,7 @@ const names=['基础海运费 Ocean Base','海运燃油费 Ocean Bunker Fuel','�
 function portKey(s) {
  const name = s.trim().replace(/ Pt$/, '');
  // Older PSS tables use the terminal's full name.
- return name === 'Cai Mep International Terminal' ? 'Cai Mep' : name;
+ return ({'Cai Mep International Terminal':'Cai Mep','Jakarta, Java':'Jakarta Java','Pasir Gudang, Johor':'Pasir Gudang Johor','Penang':'Penang (Georgetown)','Pusan':'Busan','Nhava Sheva':'Jawaharlal Nehru (Nhava Sheva)','Pipavav':'Pipavav (Victor) Port'})[name] ?? name;
 }
 function unique(xs){return [...new Set(xs)].sort()}
 function options(id,values,preferred){let el=$(id),old=preferred??el.value;el.replaceChildren();values.forEach(v=>{let o=document.createElement('option');o.value=v;o.textContent=v;el.append(o)});if(values.includes(old))el.value=old;else if(values.length)el.value=values[0]}
@@ -22,7 +22,7 @@ function applyFuel(){const auto=$('fuelMode').value==='auto';$('fsc').readOnly=a
  const price=ca?r.ca:r.us;$('diesel').value=price;let f=findFSC(price);$('fsc').value=f??'';$('fuelnote').textContent=`${week}周 · ${ca?'加州':'全美'}柴油价 $${price}/加仑。`+(f===null?'超出所附FSC表范围，未外推；需手动输入CGF确认的比例。':`FSC ${f}%。`)}
 function applyRates(){let mode=$('preset').value;['ocean','bunker','dray','peak'].forEach(id=>$(id).readOnly=mode!=='manual');['origin','port'].forEach(id=>$(id).disabled=mode!=='auto');$('fuelMode').disabled=mode==='sep';$('rateDate').readOnly=mode==='auto';
  if(mode==='sep'){let h=history[$('warehouse').value];['ocean','bunker','dray'].forEach((id,i)=>$(id).value=h?h[i]:'');$('peak').value=h?2000:'';$('gate').value='2026-09-21';$('ratenote').textContent=h?'9月历史账单参数，仅用于复算；不作为当前航线报价。':'此仓库没有已核对的9月参数，请改自动或手动模式。'}
- else if(mode==='auto'){const version=oceanVersion();$('rateDate').value=$('gate').value;const r=version?oceanRoutes().find(r=>r.origin===$('origin').value&&r.port===$('port').value):null,d=D.dray.find(r=>r.port===$('port').value&&r.warehouse===$('warehouse').value),p=D.peak.find(r=>portKey(r.origin)===portKey($('origin').value)&&portKey(r.port)===portKey($('port').value));$('ocean').value=r?.ocean??'';$('bunker').value=r?.bunker??'';$('dray').value=d?.rate??'';$('peak').value=p?.rate??'';$('ratenote').textContent=version?`按起运港进港日期 ${$('gate').value} 匹配海运版本 ${version.contract.slice(-3)}（${version.effective} 至 ${version.expires}）。${r&&d&&p?'已匹配该版本海运L/M列、拖车LCL及航线旺季费。':'该路线缺少费率，不能自动计算；可切换手动填写已确认报价。'}`:($('gate').value?'该进港日期没有可用海运价表；自动计算仅覆盖2026/10/1–2027/4/30。':'请选择起运港进港日期，自动匹配10月或11月海运版本。');}
+ else if(mode==='auto'){const version=oceanVersion();$('rateDate').value=$('gate').value;const r=version?oceanRoutes().find(r=>r.origin===$('origin').value&&r.port===$('port').value):null,d=D.dray.find(r=>r.port===$('port').value&&r.warehouse===$('warehouse').value),p=(version?.peak??D.peak).find(r=>portKey(r.origin)===portKey($('origin').value)&&portKey(r.port)===portKey($('port').value));$('ocean').value=r?.ocean??'';$('bunker').value=r?.bunker??'';$('dray').value=d?.rate??'';$('peak').value=p?.rate??'';$('ratenote').textContent=version?`按起运港进港日期 ${$('gate').value} 匹配海运版本 ${version.contract.slice(-3)}（${version.effective} 至 ${version.expires}）。${r&&d&&p?'已匹配该版本海运L/M列、拖车LCL及航线旺季费。':'该路线缺少费率，不能自动计算；可切换手动填写已确认报价。'}`:($('gate').value?'该进港日期没有可用海运价表；自动计算仅覆盖2026/10/1–2027/4/30。':'请选择起运港进港日期，自动匹配对应海运版本（010 / 011 / 014）。');}
  else $('ratenote').textContent='手动费率：请填写当前适用的报价及来源备注，页面不会判定其有效期。';applyFuel();update()}
 function cents(x){return Math.round((x+Number.EPSILON)*100)}
 function calculate(v,o,b,d,f,p,a,s,panama){const dc=cents(v*d);return [cents(v*o),cents(v*b),cents(v*p/65),dc,cents(dc/100*f/100),cents(v*a/65),cents(v*s/65),panama?cents(v*5):0]}
@@ -34,7 +34,7 @@ function cargo(){const items=$('cargoMode').value==='items';$('cargoItems').hidd
  const premium=total===null?null:cents(total*0.0015);$('cargoNote').textContent=total===null?'货值待补：请填写本票各款供货价与数量，或输入已确认的货值合计。保费留空，不按0计算。':`本票货值 $${total.toFixed(2)} × 0.15% = 保费 $${(premium/100).toFixed(2)}。`;return {total,premium,detail,mode:items?'逐款供货价 × 数量':'直接输入货值合计'};}
 let current=null;
 function update(){const insurance=cargo();let v=+$('volume').value, mode=$('preset').value;let errors=[];const fields=['volume','ocean','bunker','dray','fsc','peak','ams','security'];if(fields.some(id=>$(id).value===''||!Number.isFinite(+$(id).value)||+$(id).value<0)||v<=0)errors.push('请填写大于0的体积及完整有效费率。');
- if(mode==='auto'&&!oceanVersion())errors.push('请选择有对应价表的进港日期（2026/10/1–2027/4/30）；11月1日起自动使用011版。');
+ if(mode==='auto'&&!oceanVersion())errors.push('请选择有对应价表的进港日期（2026/10/1–2027/4/30）；按进港日期自动匹配010 / 011 / 014版。');
  if(mode==='manual'&&!$('route').value.trim())errors.push('手动模式请填写报价来源或确认依据。');
  if(mode!=='sep'&&$('fuelMode').value==='manual'&&!$('fuelSource').value.trim())errors.push('手动FSC请填写比例依据。');
  const pan=$('panama').checked;if(pan&&(!$('departure').value||$('departure').value<'2026-10-04'))errors.push('运河附加费需要2026/10/4及之后的启运日期。');if(pan&&mode==='sep')errors.push('9月历史复算不适用10月4日生效的运河附加费。');
@@ -50,3 +50,4 @@ function init(){$('cargoMode').value='items';$('cargoTotal').value='';$('cargoLi
  $('reset').onclick=init;
 $('addCargo').onclick=addCargo;
 document.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',()=>{if(el.id==='warehouse'){if($('fuelMode').value==='manual'){$('fsc').value='';$('fuelSource').value=''}ports();}else if(el.id==='port')origins();else if(['origin','preset'].includes(el.id))applyRates();else if(['gate','fuelMode'].includes(el.id)){if(el.id==='fuelMode'||$('fuelMode').value==='manual'){$('fsc').value='';$('fuelSource').value=''}if(el.id==='gate')applyRates();else{applyFuel();update()}}else update()}));init();
+
